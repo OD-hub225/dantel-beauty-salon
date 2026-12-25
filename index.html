@@ -201,6 +201,20 @@
       .visit { grid-template-columns: 1fr 370px; gap: 60px; align-items: start; } .groups { columns: 2; column-gap: 44px; } .group { break-inside: avoid; padding-block-end: 26px; } .group + .group { margin-block-start: 0; } .slip { position: sticky; top: 104px; } .slip ul { max-height: 34vh; overflow-y: auto; }
       .looks { grid-template-columns: 1.3fr 1fr 1fr; grid-template-rows: 290px 290px; gap: 16px; } .looks figure, .looks figure:first-child { height: auto; grid-column: auto; } .looks figure:first-child { grid-row: 1 / -1; }
     }
+    /* MOTION */
+#main { overflow-x: clip; }
+.mv-num { display: inline-block; direction: ltr; unicode-bidi: isolate; } .mv-num i { display: inline-block; font-style: normal; }
+.mv-fly { position: fixed; inset: 0 auto auto 0; z-index: 60; pointer-events: none; }
+.bulbs { position: absolute; pointer-events: none; } .bulbs .night { fill: #150B06; opacity: .72; transition: opacity 500ms ease; } .bulbs .cap { fill: #54402F; transition: opacity 160ms ease; } .bulbs .glow { opacity: 0; transition: opacity 420ms ease; } .bulbs .lit .cap { opacity: 0; } .bulbs .lit .glow { opacity: 1; }
+.crochet { display: block; width: 100%; height: 62px; margin-block-start: calc(var(--gap) * -.35); margin-block-end: calc(var(--gap) * .35); overflow: visible; } .crochet .plan { fill: none; stroke: var(--soft); stroke-width: 1; stroke-dasharray: 1.5 4; } .crochet .thread { fill: none; stroke: var(--act); stroke-width: 1.8; stroke-dasharray: 1; } .crochet .done { fill: var(--act); transition: opacity 260ms ease; } .crochet .hook { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+@media (prefers-reduced-motion: no-preference) {
+  .js .hem.mv:not(.go) img { clip-path: inset(0 0 100% 0); } .js .hem.mv:not(.go)::after { inset-block-end: 100%; }
+  .hem.mv.go img { animation: lace-img 1.5s cubic-bezier(.65,0,.2,1) backwards; } .hem.mv.go::after { animation: lace-hem 1.5s cubic-bezier(.65,0,.2,1) backwards; } .hem.mv.go:nth-child(even) img, .hem.mv.go:nth-child(even)::after { animation-delay: 180ms; }
+  @keyframes lace-img { from { clip-path: inset(0 0 100% 0); transform: scale(1.12); } to { clip-path: inset(0 0 0 0); transform: none; } }
+  @keyframes lace-hem { from { inset-block-end: calc(100% - 38px); } to { inset-block-end: -2px; } }
+}
+@media (min-width: 900px) and (max-width: 1240px) { .groups { columns: 1; } }
+/* END MOTION */
   </style>
 </head>
 <body>
@@ -482,7 +496,7 @@
           if (!reach(LAST)) { const n = firstOpen(); go(n); err.textContent = why(n); return; }
           if (!ok(LAST)) { const noName = S.name.trim().length < 2; err.textContent = T(noName ? 'bk.errName' : 'bk.errPhone'); const bad = $(noName ? '#bk-name' : '#bk-phone'); bad.setAttribute('aria-invalid', 'true'); bad.focus(); return; }
           S.ref = S.ref || BK.prefix + '-' + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, '7');
-          store(load().filter((x) => x.ref !== S.ref).concat(Object.assign({}, S))); BK.saved(); view = 'done'; sure = null; render(); focusQ();
+          const old = load().some((x) => x.ref === S.ref); store(load().filter((x) => x.ref !== S.ref).concat(Object.assign({}, S))); if (!old) BK.saved(); view = 'done'; sure = null; render(); focusQ();
         }
       });
       document.addEventListener('keydown', (e) => {
@@ -634,6 +648,65 @@
       addEventListener('hashchange', sweep);
       addEventListener('load', sweep);
     })();
+  </script>
+  <script id="motion">
+/* Shared motion helpers. With "reduce motion" on, everything simply stays in place. */
+const MV = (() => {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, wait = [];
+  const check = () => { for (let i = wait.length - 1; i >= 0; i--) { const [el, fn, part] = wait[i]; if (!el.isConnected) { wait.splice(i, 1); continue; } const r = el.getBoundingClientRect(); if (r.height && r.top < innerHeight * part && r.bottom > -4000) { wait.splice(i, 1); fn(el); } } };
+  let due = false; const soon = () => { if (!due) { due = true; requestAnimationFrame(() => { due = false; check(); }); } };
+  addEventListener('scroll', soon, { passive: true }); addEventListener('resize', soon); addEventListener('load', soon);
+  /* runs fn once, when the element comes into view */
+  const seen = (el, fn, part) => { if (el) { wait.push([el, fn, part || .9]); soon(); } };
+  /* runs a drawing loop only while its element is on screen */
+  const loop = (el, fn) => { let on = false, id = 0; const step = (t) => { fn(t); id = on ? requestAnimationFrame(step) : 0; }; const set = (v) => { on = v && !document.hidden; if (on && !id) id = requestAnimationFrame(step); }; let vis = false; new IntersectionObserver((e) => { vis = e[e.length - 1].isIntersecting; set(vis); }).observe(el); document.addEventListener('visibilitychange', () => set(vis)); };
+  const watch = (el, fn) => { if (el) new MutationObserver(fn).observe(el, { childList: true }); };
+  /* the digits of a price roll into place; letters are left alone so Arabic keeps its joins */
+  const roll = (el) => {
+    if (calm || !el || el.querySelector('.mv-num')) return; const keep = el.innerHTML, tw = document.createTreeWalker(el, 4), list = []; while (tw.nextNode()) list.push(tw.currentNode);
+    list.forEach((n) => { if (!/\d/.test(n.data)) return; const f = document.createDocumentFragment(); n.data.split(/(\d[\d.,:]*)/).forEach((p) => { if (!/^\d/.test(p)) { f.append(p); return; } const s = document.createElement('span'); s.className = 'mv-num'; [...p].forEach((c) => { const i = document.createElement('i'); i.textContent = c; s.append(i); }); f.append(s); }); n.replaceWith(f); });
+    const d = el.querySelectorAll('.mv-num i'); d.forEach((i, k) => i.animate([{ transform: 'translateY(.75em)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, delay: k * 55, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'backwards' }));
+    setTimeout(() => { if (el.isConnected && el.querySelector('.mv-num')) el.innerHTML = keep; }, 500 + d.length * 55);
+  };
+  const inView = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 40 && r.top < innerHeight - 40; };
+  /* a small piece travels from what was tapped to where it is added up: the summary, or the button at the bottom of a phone */
+  const fly = (from, slip, html, size) => {
+    if (calm || !from) return; const bar = document.getElementById('barbtn'), to = inView(slip) ? slip : bar && inView(bar) ? bar : null; if (!to) return;
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), n = document.createElement('div'); n.className = 'mv-fly'; n.setAttribute('aria-hidden', 'true'); n.style.width = n.style.height = size + 'px'; n.innerHTML = html; document.body.append(n);
+    const x0 = a.left + a.width / 2 - size / 2, y0 = a.top + a.height / 2 - size / 2, x1 = b.left + b.width / 2 - size / 2, y1 = to === bar ? b.top + 6 : Math.min(b.bottom, innerHeight) - size - 10, up = Math.min(y0, y1) - 70;
+    n.animate([{ transform: `translate(${x0}px,${y0}px) scale(.6)`, opacity: 1 }, { transform: `translate(${(x0 + x1) / 2}px,${up}px) scale(1.25) rotate(140deg)`, opacity: 1, offset: .5, easing: 'ease-in' }, { transform: `translate(${x1}px,${y1}px) scale(.7) rotate(300deg)`, opacity: .9 }], { duration: 720, easing: 'ease-out' }).onfinish = () => { n.remove(); if (to === bar) bar.animate([{ scale: 1 }, { scale: 1.045 }, { scale: 1 }], { duration: 320 }); };
+  };
+  return { calm, seen, loop, watch, roll, fly, inView, rtl: () => document.documentElement.dir === 'rtl', el: (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; } };
+})();
+/* The mirror lights come on one by one, lace unrolls over the photos, and a lace trim is crocheted as you scroll. */
+(function () {
+  const NS = 'M0 0H64V2A32 35 0 0 1 0 2Z', slip = document.getElementById('slip');
+  const HOLES = [[32, 14, 3.1], [39.6, 14, 2.5], [35.8, 20.6, 2.5], [28.2, 20.6, 2.5], [24.4, 14, 2.5], [28.2, 7.4, 2.5], [35.8, 7.4, 2.5], [56.4, 10.6, 1.8], [51.9, 19, 1.8], [45, 25.2, 1.8], [36.5, 28.6, 1.8], [27.5, 28.6, 1.8], [19, 25.2, 1.8], [12.1, 19, 1.8], [7.6, 10.6, 1.8]];
+  const fig = document.querySelector('.hero .hem'), img = fig.querySelector('img');
+  if (!MV.calm) {
+    const B = [[508, 102, 29], [512, 272, 30], [518, 428, 29], [524, 573, 28], [531, 708, 26], [415, 684, 24], [405, 556, 25], [395, 418, 27], [385, 272, 28], [375, 113, 30], [369, 523, 13], [362, 456, 13], [233, 393, 13], [226, 333, 13], [219, 271, 13], [211, 207, 13], [204, 141, 13], [231, 79, 13], [274, 75, 13]];
+    const s = MV.el('<svg class="bulbs" viewBox="0 0 900 1406" aria-hidden="true"><defs><radialGradient id="bg1"><stop offset="0" stop-color="#FFF3D6" stop-opacity=".95"/><stop offset=".28" stop-color="#FFE0A8" stop-opacity=".5"/><stop offset="1" stop-color="#FFC670" stop-opacity="0"/></radialGradient></defs><rect class="night" width="900" height="1406"/>' + B.map((b) => '<g><circle class="cap" cx="' + b[0] + '" cy="' + b[1] + '" r="' + (b[2] + 3) + '"/><circle class="glow" cx="' + b[0] + '" cy="' + b[1] + '" r="' + b[2] * 4.2 + '" fill="url(#bg1)"/></g>').join('') + '</svg>');
+    img.after(s); const night = s.querySelector('.night'), gs = [...s.querySelectorAll('g')];
+    const fit = () => { const w = fig.clientWidth, h = fig.clientHeight, k = Math.max(w / 900, h / 1406), py = parseFloat(getComputedStyle(img).objectPosition.split(' ')[1]) / 100; s.style.cssText = 'width:' + 900 * k + 'px;height:' + 1406 * k + 'px;left:' + (w - 900 * k) / 2 + 'px;top:' + (h - 1406 * k) * py + 'px'; };
+    fit(); new ResizeObserver(fit).observe(fig);
+    gs.forEach((g, i) => setTimeout(() => { g.classList.add('lit'); night.style.opacity = .72 * (1 - (i + 1) / gs.length); }, 450 + i * 120));
+    /* afterwards the light breathes very slightly */
+    setTimeout(() => gs.forEach((g, i) => g.querySelector('.glow').animate([{ opacity: 1 }, { opacity: .55 }, { opacity: 1 }], { duration: 3200 + (i % 5) * 400, iterations: 4, easing: 'ease-in-out' })), 450 + gs.length * 120 + 500);
+    document.querySelectorAll('.looks .hem').forEach((f) => { f.classList.add('mv'); MV.seen(f, () => f.classList.add('go'), .86); });
+  }
+  /* crocheted trim */
+  const c = MV.el('<svg class="crochet" aria-hidden="true"></svg>'); document.querySelector('#looks .wrap').prepend(c); let n = 0;
+  const hole = (h) => 'M' + (h[0] - h[2]) + ' ' + h[1] + 'a' + h[2] + ' ' + h[2] + ' 0 1 0 ' + 2 * h[2] + ' 0a' + h[2] + ' ' + h[2] + ' 0 1 0 ' + -2 * h[2] + ' 0Z', D = NS + HOLES.map(hole).join('');
+  const make = () => { const w = c.clientWidth, m = Math.max(5, Math.round(w / 76)); if (m === n) return; n = m; c.setAttribute('viewBox', '0 -8 ' + n * 64 + ' 50'); c.setAttribute('preserveAspectRatio', 'none');
+    c.innerHTML = Array.from({ length: n }, (_, i) => '<g transform="translate(' + i * 64 + ' 0)"><path class="plan" d="M0 1A32 35 0 0 0 64 1"/><path class="done" fill-rule="evenodd" d="' + D + '"/><path class="thread" pathLength="1" d="M0 0A32 35 0 0 0 64 0"/></g>').join('') + '<g class="hk"><path class="hook" d="M0 0l22-34M0 0c-5 2-7-4-3-6"/></g>'; go(); };
+  const go = () => { if (!n) return; const r = c.getBoundingClientRect(), p = MV.calm ? 1 : Math.min(1, Math.max(0, (innerHeight * .96 - r.top) / (innerHeight * .62))), at = p * n, rtl = MV.rtl();
+    [...c.children].forEach((g, i) => { if (i === n) return; const k = Math.min(1, Math.max(0, at - (rtl ? n - 1 - i : i))); g.children[1].style.opacity = k >= 1 ? 1 : 0; g.children[2].style.strokeDashoffset = rtl ? k - 1 : 1 - k; g.children[2].style.opacity = k > 0 ? 1 : 0; });
+    const f = Math.min(.999, at - Math.floor(at)), a = Math.PI * f, x = (Math.floor(Math.min(at, n - .001)) * 64 + 32 - 32 * Math.cos(a)), y = 34 * Math.sin(a), hk = c.lastElementChild; hk.setAttribute('transform', 'translate(' + (rtl ? n * 64 - x : x) + ' ' + y + ')' + (rtl ? ' scale(-1 1)' : '')); hk.style.opacity = p >= 1 || p <= 0 ? 0 : 1; };
+  new ResizeObserver(make).observe(c); let t = false; addEventListener('scroll', () => { if (!t) { t = true; requestAnimationFrame(() => { t = false; go(); }); } }, { passive: true }); document.addEventListener('langchange', go); make();
+  /* choosing a service sends a stitch to the visit card */
+  let was = ''; MV.watch(slip, () => { const b = slip.querySelector('.sum b'); if (b && b.textContent !== was) { was = b.textContent; MV.roll(b); } });
+  document.getElementById('groups').addEventListener('click', (e) => { const b = e.target.closest('[data-s]'); if (!b || VISIT.includes(b.dataset.s)) return; MV.fly(b.querySelector('.mark'), slip, '<svg viewBox="0 0 64 38" width="100%" height="100%"><path fill="#7A2E22" style="fill:var(--act)" fill-rule="evenodd" d="' + D + '"/></svg>', 46); }, true);
+})();
   </script>
 </body>
 </html>
